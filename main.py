@@ -1,40 +1,65 @@
 #!/usr/bin/env python3
-"""Write the Smile push entry to MAKEFUN_OUTPUT_DIR/entry.txt."""
-import os
-import stat
+"""Write the 'Warm and Rusty' entry text to the make.fun output location."""
 
-ENTRY = (
-    "The magician pulled a coin from the old busker's ear to gasps from the "
-    "crowd, but the busker just chuckled and pulled two from the magician's "
-    "\u2014 he had taught the boy that trick forty years ago, and his laugh "
-    "came out warm and rusty."
+import argparse
+import os
+import sys
+from pathlib import Path
+
+ENTRY_TEXT = (
+    "The magician pulled a coin from the old busker's ear to gasps from "
+    "the crowd, but the busker just chuckled and pulled two from the "
+    "magician's — he had taught the boy that trick forty years ago, "
+    "and his laugh came out warm and rusty."
 )
 
 
-def main() -> None:
-    # Gate: 1-280 characters, UTF-8, not only whitespace, single sentence.
-    assert 1 <= len(ENTRY) <= 280, f"entry length {len(ENTRY)} out of gate"
-    assert ENTRY.strip(), "entry is whitespace only"
-    ENTRY.encode("utf-8")
+def resolve_output_path(cli_output):
+    """Resolve where entry.txt should be written.
 
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(ENTRY)
-    os.chmod(path, 0o644)
+    Order: --output argument, then MAKEFUN_OUTPUT_DIR, then
+    /output/entry.txt with a local output/ fallback.
+    """
+    candidate = cli_output or os.environ.get("MAKEFUN_OUTPUT_DIR")
+    if candidate:
+        path = Path(candidate)
+        if path.suffix == ".txt":
+            return path
+        return path / "entry.txt"
+    default = Path("/output/entry.txt")
+    try:
+        default.parent.mkdir(parents=True, exist_ok=True)
+        if os.access(default.parent, os.W_OK):
+            return default
+    except OSError:
+        pass
+    return Path(__file__).resolve().parent / "output" / "entry.txt"
 
-    with open(path, encoding="utf-8") as fh:
-        back = fh.read()
-    assert back == ENTRY, "read-back mismatch"
-    assert 1 <= len(back) <= 280
-    # Byte-level check: the file on disk must be exactly the entry text.
-    with open(path, "rb") as fh:
-        raw = fh.read()
-    assert raw == ENTRY.encode("utf-8"), "byte mismatch on disk"
-    mode = stat.S_IMODE(os.stat(path).st_mode)
-    assert mode == 0o644, f"unexpected mode {oct(mode)}"
+
+def main():
+    parser = argparse.ArgumentParser(description="Write the entry text.")
+    parser.add_argument("--output", default=None,
+                        help="Output file or directory.")
+    args = parser.parse_args()
+
+    out_path = resolve_output_path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(ENTRY_TEXT.encode("utf-8"))
+    os.chmod(out_path, 0o644)
+
+    # Byte-level self-check: re-read the written file and verify it.
+    raw = out_path.read_bytes()
+    decoded = raw.decode("utf-8")
+    if decoded != ENTRY_TEXT:
+        raise SystemExit("self-check failed: written text does not match")
+    if not (1 <= len(decoded) <= 280):
+        raise SystemExit("self-check failed: length out of 1-280 range")
+    if not decoded.strip():
+        raise SystemExit("self-check failed: text is only whitespace")
+    if raw != ENTRY_TEXT.encode("utf-8"):
+        raise SystemExit("self-check failed: byte mismatch")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
